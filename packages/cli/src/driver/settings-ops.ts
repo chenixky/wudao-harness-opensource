@@ -1671,14 +1671,17 @@ export function withSettingsOps(driver: AgentDriver, deps: SettingsOpsDeps): UiD
       // 那正是「用着被删凭证」的情形，摘掉符合预期）。
       const revokedKey = (await readCredentialsFile(deps.env ?? process.env))[id]?.trim() ?? "";
       const out = await ops.settingsDeleteCredential(provider);
+      let hit = false;
       if (out.overlayDeleted || out.keyDeleted) {
         // 摘空 → live 回到未配置态，下一次 submit 命中 browse-only guard；
         // 返回 true 表示命中了在飞会话的 Key，中断它（用户:「理应中断」）。
-        const hit = out.keyDeleted && revokedKey !== "" ? driver.revokeCredentialKeys([revokedKey]) : false;
+        hit = out.keyDeleted && revokedKey !== "" ? driver.revokeCredentialKeys([revokedKey]) : false;
         if (hit) driver.interrupt();
         driver.refreshStatus();
       }
-      return out;
+      // 回执如实带出是否命中 live 会话：Web 侧据此说「已中断」或「未受影响」，
+      // 不再沿用「重启/新会话后生效」的旧 Universal 文案。
+      return { ...out, liveSessionInvalidated: hit };
     },
     settingsTestConnection: ops.settingsTestConnection,
     settingsSet: ops.settingsSet,

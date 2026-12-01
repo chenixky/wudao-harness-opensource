@@ -78,7 +78,7 @@ describe("settingsDeleteCredential 接线 — 删 Key 即让 live 会话失效",
 
     const out = await p.settingsDeleteCredential("deepseek");
 
-    expect(out).toMatchObject({ provider: "deepseek", keyDeleted: true });
+    expect(out).toMatchObject({ provider: "deepseek", keyDeleted: true, liveSessionInvalidated: true });
     // 只传被删的那一个 Key 值——glm 的 Key 绝不进 revoke（删 ds 不动 glm）。
     expect(calls.revoke).toEqual([["sk-ds-live"]]);
     expect(calls.interrupt).toBe(1);
@@ -90,8 +90,9 @@ describe("settingsDeleteCredential 接线 — 删 Key 即让 live 会话失效",
     const { driver, calls } = fakeDriver({ revokeReturns: false });
     const p = port(driver);
 
-    await p.settingsDeleteCredential("deepseek");
+    const out = await p.settingsDeleteCredential("deepseek");
 
+    expect(out.liveSessionInvalidated).toBe(false); // 回执如实：其他会话没受影响
     expect(calls.revoke).toEqual([["sk-ds-stale"]]);
     expect(calls.interrupt).toBe(0); // 没命中在飞会话，不打断别人
     expect(calls.refresh).toBe(1);
@@ -104,7 +105,7 @@ describe("settingsDeleteCredential 接线 — 删 Key 即让 live 会话失效",
 
     const out = await p.settingsDeleteCredential("deepseek");
 
-    expect(out).toMatchObject({ keyDeleted: false });
+    expect(out).toMatchObject({ keyDeleted: false, liveSessionInvalidated: false });
     expect(calls.revoke).toEqual([]);
     expect(calls.interrupt).toBe(0);
   });
