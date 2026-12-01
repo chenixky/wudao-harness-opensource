@@ -11,6 +11,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { WudaoClient } from "../src/protocol.js";
 import type { SettingsStatus } from "../src/protocol.js";
+import { App } from "../src/components/App.js";
 import { InputBox } from "../src/components/InputBox.js";
 import { SettingsPage } from "../src/components/SettingsPage.js";
 import type { LanguagePair } from "../src/components/LanguageSelector.js";
@@ -207,6 +208,54 @@ describe("ω99-234 (c) — 选档写默认值 + toast 回执", () => {
     });
     await replyTo(h.server, "settingsSet", { key: "language.reasoning", saved: true });
     expect(h.container.querySelector(".settings-toasts")?.textContent).toContain("已设为默认:思考 zh —— 新会话生效");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// (f) 删除交互打磨：设置页写操作后把重读到的 settingsStatus 回传 App，
+//     gateStatus 快照即时跟上——改语言默认值不必关页重开才看到新值。
+// ---------------------------------------------------------------------------
+describe("设置页写后 gateStatus 即时同步", () => {
+  it("偏好页改语言默认值 → 不关设置页，语言 chip 立即显示新值", async () => {
+    const server = fakeServer();
+    const client = new WudaoClient({ url: "ws://127.0.0.1:1", token: "t", wsFactory: () => server.spawn(), reconnect: false });
+    const c = mount(<App client={client} />);
+    act(() => {
+      client.connect();
+      server.socket.serverOpen();
+    });
+    await act(async () => {
+      authOk(server.socket);
+    });
+    await act(async () => {
+      const ops = opsOf(server);
+      server.socket.serverSend({ t: "result", id: ops[0]?.id, ok: [] });
+    });
+    await act(async () => {
+      (c.querySelector(".topbar button[aria-label='设置']") as HTMLButtonElement).click();
+    });
+    // 页级初始快照带语言对 → SettingsPage 回传，App 的 gateStatus 即就位。
+    await act(async () => {
+      const op = opsOf(server).find((o) => o.op.op === "settingsStatus");
+      server.socket.serverSend({ t: "result", id: op?.id, ok: { ...STATUS, language: { reply: "on", reasoning: "zh" } } });
+    });
+    await openTab(c, "preferences");
+    expect(c.querySelector<HTMLButtonElement>(".settings-page button.chip.lang")?.title).toContain("回答:中文");
+    // 点「不限」= 写 language.reply=off；写落后页面 refresh 重读快照并回传。
+    await act(async () => {
+      (c.querySelector<HTMLButtonElement>(".settings-page button.chip.lang"))!.click();
+    });
+    await act(async () => {
+      (c.querySelector<HTMLButtonElement>('.mi[data-knob="reply"][data-mode="off"]'))!.click();
+    });
+    await replyTo(server, "settingsSet", { key: "language.reply", saved: true });
+    await act(async () => {
+      const op = [...opsOf(server)].reverse().find((o) => o.op.op === "settingsStatus");
+      server.socket.serverSend({ t: "result", id: op?.id, ok: { ...STATUS, language: { reply: "off", reasoning: "zh" } } });
+    });
+    // 回归钉：设置页仍开着，语言 chip 已跟着新快照走，不必关页重开。
+    expect(c.querySelector(".settings-page")).not.toBeNull();
+    expect(c.querySelector<HTMLButtonElement>(".settings-page button.chip.lang")?.title).toContain("回答:不限");
   });
 });
 
